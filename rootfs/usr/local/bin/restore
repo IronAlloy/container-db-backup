@@ -1362,21 +1362,33 @@ EOF
         fi
 
         ## Restore via direct RDB file placement + DEBUG RELOAD NOSAVE.
-        ## CONFIG GET dir returns the data path as Redis sees it; if that path is mounted into
-        ## this container at the same location the copy succeeds and the reload is instant.
-        ## Works with every RDB version the Redis server itself supports.
+        ## The file is written only to the LOCAL mount REDIS_DATA_PATH (default /data), never to a path the
+        ## server reports: the server's CONFIG GET values are untrusted. They must agree with the local mount
+        ## (same canonical directory, plain file name) or the restore stops. Works with every RDB version
+        ## the Redis server itself supports.
+        _redis_local_dir=$(realpath -e "${REDIS_DATA_PATH:-/data}" 2>/dev/null)
         _redis_data_dir=$(redis-cli -h "${r_dbhost}" -p "${r_dbport}" "${redis_auth_args[@]}" CONFIG GET dir 2>/dev/null | awk 'NR==2{print;exit}')
         _redis_dbfile=$(redis-cli -h "${r_dbhost}" -p "${r_dbport}" "${redis_auth_args[@]}" CONFIG GET dbfilename 2>/dev/null | awk 'NR==2{print;exit}')
         _redis_dbfile="${_redis_dbfile:-dump.rdb}"
 
-        if [ -z "${_redis_data_dir}" ] || [ ! -d "${_redis_data_dir}" ] ; then
-            print_error "Redis data directory '${_redis_data_dir:-<unreachable>}' is not accessible from this container."
-            print_error "Mount the Redis data volume into this container at the same path the Redis server uses (commonly /data)."
+        if [ -z "${_redis_local_dir}" ] || [ ! -d "${_redis_local_dir}" ] ; then
+            print_error "Redis data path '${REDIS_DATA_PATH:-/data}' is not mounted in this container."
+            print_error "Mount the Redis data volume into this container (commonly at /data) or set REDIS_DATA_PATH to where it is mounted."
             print_error "Example (Compose): add 'volumes: - redis-data:/data' to the backup service."
             exit_code=1
+        elif [ "$(realpath -m "${_redis_data_dir:-/nonexistent}")" != "${_redis_local_dir}" ] ; then
+            print_error "Redis reports its data dir as '${_redis_data_dir:-<unreachable>}', which is not the local mount '${_redis_local_dir}'."
+            print_error "Mount the Redis data volume at the same path the server uses, or set REDIS_DATA_PATH to match."
+            exit_code=1
+        elif ! [[ "${_redis_dbfile}" =~ ^[A-Za-z0-9._-]+$ ]] || [ "${_redis_dbfile}" = "." ] || [ "${_redis_dbfile}" = ".." ] ; then
+            print_error "Refusing Redis dbfilename '${_redis_dbfile}': not a plain file name."
+            exit_code=1
+        elif [ -L "${_redis_local_dir}/${_redis_dbfile}" ] ; then
+            print_error "Refusing to overwrite '${_redis_local_dir}/${_redis_dbfile}': it is a symlink."
+            exit_code=1
         else
-            print_info "Writing RDB to '${_redis_data_dir}/${_redis_dbfile}'"
-            cp "${redis_tmp_rdb}" "${_redis_data_dir}/${_redis_dbfile}"
+            print_info "Writing RDB to '${_redis_local_dir}/${_redis_dbfile}'"
+            cp "${redis_tmp_rdb}" "${_redis_local_dir}/${_redis_dbfile}"
             _reload_result=$(redis-cli -h "${r_dbhost}" -p "${r_dbport}" "${redis_auth_args[@]}" DEBUG RELOAD NOSAVE 2>&1)
             if echo "${_reload_result}" | grep -qi "^ok$" ; then
                 exit_code=0
