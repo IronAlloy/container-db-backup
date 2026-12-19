@@ -1388,14 +1388,24 @@ EOF
             exit_code=1
         else
             print_info "Writing RDB to '${_redis_local_dir}/${_redis_dbfile}'"
-            cp "${redis_tmp_rdb}" "${_redis_local_dir}/${_redis_dbfile}"
-            _reload_result=$(redis-cli -h "${r_dbhost}" -p "${r_dbport}" "${redis_auth_args[@]}" DEBUG RELOAD NOSAVE 2>&1)
-            if echo "${_reload_result}" | grep -qi "^ok$" ; then
-                exit_code=0
-            else
-                print_error "DEBUG RELOAD NOSAVE failed: ${_reload_result}"
-                print_error "Ensure the Redis DEBUG command is not disabled (rename-command DEBUG \"\")."
+            # IronAlloy fork: write as the data dir's owner into a fresh temp file, then rename it over the
+            # target. A symlink planted after the checks above is replaced, never followed, and the write
+            # never has more rights than whoever owns the Redis data dir.
+            read -r _redis_dir_uid _redis_dir_gid < <(stat -c '%u %g' "${_redis_local_dir}")
+            if ! s6-applyuidgid -u "${_redis_dir_uid}" -g "${_redis_dir_gid}" -G "" \
+                    sh -c 'set -e; t=$(mktemp -p "$1" ".$2.restore.XXXXXX"); trap "rm -f \"\$t\"" EXIT; cat > "$t"; mv -fT "$t" "$1/$2"' \
+                    sh "${_redis_local_dir}" "${_redis_dbfile}" < "${redis_tmp_rdb}" ; then
+                print_error "Could not write '${_redis_local_dir}/${_redis_dbfile}' as uid ${_redis_dir_uid}."
                 exit_code=1
+            else
+                _reload_result=$(redis-cli -h "${r_dbhost}" -p "${r_dbport}" "${redis_auth_args[@]}" DEBUG RELOAD NOSAVE 2>&1)
+                if echo "${_reload_result}" | grep -qi "^ok$" ; then
+                    exit_code=0
+                else
+                    print_error "DEBUG RELOAD NOSAVE failed: ${_reload_result}"
+                    print_error "Ensure the Redis DEBUG command is not disabled (rename-command DEBUG \"\")."
+                    exit_code=1
+                fi
             fi
         fi
         rm -f "${redis_tmp_rdb}"
