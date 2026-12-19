@@ -351,7 +351,7 @@ EOF
                                 mysql_tls_args="${mysql_tls_args} --ssl-verify-server-cert"
                             ;;
                             mysql )
-                                mysql_tls_args="${mysql_tls_args} --ssl-mode=VERIFY_CA"
+                                mysql_tls_args="${mysql_tls_args} --ssl-mode=VERIFY_IDENTITY"  # IronAlloy fork: checks the hostname too, like the MariaDB branch
                             ;;
                         esac
                     fi
