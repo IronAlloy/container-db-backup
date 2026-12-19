@@ -2,17 +2,16 @@
 #
 # SPDX-License-Identifier: MIT
 
-ARG \
-    BASE_IMAGE
-
-FROM ${BASE_IMAGE}
+# Literal FROM on purpose: CI reads this line to stamp org.opencontainers.image.base.name, and a
+# rolling tag is rebuilt weekly by the scheduled workflow (IronAlloy fork; upstream passes BASE_IMAGE).
+FROM docker.io/nfrastack/base:alpine_3.24
 
 LABEL \
         org.opencontainers.image.title="DB Backup" \
         org.opencontainers.image.description="Backup multiple databases on a scheduled basis with many customizable options" \
-        org.opencontainers.image.url="https://hub.docker.com/r/nfrastack/db-backup" \
-        org.opencontainers.image.documentation="https://github.com/nfrastack/container-db-backup/blob/main/README.md" \
-        org.opencontainers.image.source="https://github.com/nfrastack/container-db-backup.git" \
+        org.opencontainers.image.url="https://github.com/IronAlloy/container-db-backup" \
+        org.opencontainers.image.documentation="https://github.com/IronAlloy/container-db-backup/blob/main/README.md" \
+        org.opencontainers.image.source="https://github.com/IronAlloy/container-db-backup.git" \
         org.opencontainers.image.authors="Nfrastack <code@nfrastack.com>" \
         org.opencontainers.image.vendor="Nfrastack <https://www.nfrastack.com>" \
         org.opencontainers.image.licenses="MIT"
@@ -30,10 +29,13 @@ COPY CHANGELOG.md /usr/src/container/CHANGELOG.md
 COPY LICENSE /usr/src/container/LICENSE
 COPY README.md /usr/src/container/README.md
 
+# CONTAINER_ENABLE_MESSAGING: nfrastack/base defaults it to FALSE, the old tiredofit-based image
+# baked it TRUE. Without it the base never writes /etc/msmtprc and failure mail cannot be sent.
 ENV \
+    CONTAINER_ENABLE_MESSAGING=TRUE \
     CONTAINER_ENABLE_SCHEDULING=TRUE \
-    IMAGE_NAME="nfrastack/db-backup" \
-    IMAGE_REPO_URL="https://github.com/nfrastack/container-db-backup/"
+    IMAGE_NAME="ironalloy/container-db-backup" \
+    IMAGE_REPO_URL="https://github.com/IronAlloy/container-db-backup/"
 
 RUN echo "" && \
     source /container/base/functions/container/build && \
@@ -65,6 +67,7 @@ RUN echo "" && \
                                     gpg \
                                     gpg-agent \
                                     groff \
+                                    jq \
                                     libarchive \
                                     libtirpc \
                                     mariadb-client \

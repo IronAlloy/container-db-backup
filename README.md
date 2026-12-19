@@ -18,6 +18,20 @@ Backup multiple types of database servers on a scheduled basis with many customi
 * Pre/post backup hook scripts
 * Interactive and CLI restore tool
 
+### IronAlloy fork
+
+This fork tracks upstream's 4.9.x maintenance line (the shell image on `nfrastack/base`), not the 5.x Go rewrite. Image: `ghcr.io/ironalloy/container-db-backup`. Differences from upstream 4.9.2:
+
+* **CouchDB backups work.** Upstream 4.9.x ships `dbbackup_backup_couch()` as a stub that writes nothing. Here it pages through the `_changes` feed (`COUCH_BACKUP_PAGE_SIZE` docs per request, default `2000`), keeps each page on disk instead of in memory, and writes one `couch_<db>_<host>_<timestamp>.json[.ext]` file per database in `_bulk_docs` format (`{"docs":[...]}`, `_rev` removed). `DB##_NAME` is required (`ALL` backs up every non-system database). Upstream's empty-port typo for CouchDB is fixed (default `5984`).
+* **Restore tool:** CouchDB (`_bulk_docs`, optional drop and recreate) and Redis (RDB placed in the server's data dir, then `DEBUG RELOAD NOSAVE`; the Redis data volume must be mounted into this container at the same path) restores; compression detected from magic bytes when the file name has no known extension; `latest-*` symlinks listed first, then newest first; a restore that ends with 0 docs, keys or rows is reported as failed; a short table and row count after a Postgres restore.
+* **Postgres/MySQL dump failures are detected again.** 4.9.x took `$?` after `dump | compress | tee`, which is `tee`'s status, so a failed `pg_dump`/`pg_dumpall`/`mysqldump` was checksummed and moved as a good backup. The exit status of every pipeline stage is checked again, as in 4.1.x, and a failed globals dump is now logged and notified like the others.
+* **Postgres file names and `latest-*` links as in 4.1.x.** With `DB##_NAME=ALL` and `SPLIT_DB=FALSE` the base name is `pgsql_all_<host>` again (4.9.x wrote `pgsql__<host>`, so the `latest-*` link and retention cleanup missed these files), and the globals dump gets its own `latest-pgsql_globals_<host>` instead of repointing `latest-pgsql_all_<host>` at the roles-only file.
+* `CONTAINER_ENABLE_MESSAGING=TRUE` is baked in, as the old tiredofit-based image did, so the base writes `/etc/msmtprc` from the `SMTP_*` variables. Mail is still only sent when `ENABLE_NOTIFICATIONS=TRUE`.
+* `jq` is installed (the CouchDB dump and restore need it).
+* CI builds and pushes to GHCR itself, stamps `org.opencontainers.image.base.name` from the `Containerfile`'s `FROM`, and rebuilds weekly to pick up a new `nfrastack/base:alpine_3.24`.
+
+As upstream, at most three backup jobs (`DB01`-`DB03`, numbered without gaps) are scheduled unless advanced mode is enabled. Neo4j support from the older fork branch `feat/neo4j-couchdb` is not carried over.
+
 ## Maintainer
 
 - [Nfrastack](https://www.nfrastack.com)
