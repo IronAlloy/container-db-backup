@@ -23,6 +23,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Resolve base image (stamped as org.opencontainers.image.base.name)
+        id: base
+        run: |
+          ref=$(awk 'toupper($1) == "FROM" { for (i = 2; i <= NF; i++) if ($i !~ /^--/) { print $i; exit } }' Containerfile)
+          case "$ref" in ''|*'$'*) echo "::error::cannot read a literal base from the first FROM line: '$ref'"; exit 1 ;; esac
+          echo "name=${ref%%@*}" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Base image::$ref"
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
         with:
@@ -43,6 +51,8 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          labels: |
+            org.opencontainers.image.base.name=${{ steps.base.outputs.name }}
           tags: |
             type=ref,event=branch
             type=sha,format=short
@@ -52,8 +62,9 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./Dockerfile
+          file: ./Containerfile
           platforms: linux/amd64,linux/arm64
+          pull: true
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
