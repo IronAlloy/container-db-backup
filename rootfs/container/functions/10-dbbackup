@@ -970,8 +970,14 @@ dbbackup_check_availability() {
             "couch" )
                 counter=0
                 code_received=0
+                # Log in when credentials are set: a server with require_valid_user = true answers 401 to an
+                # anonymous GET /, and this loop would wait forever without ever mailing (the old fork did this too).
+                _ca_couch_auth=""
+                if [ -n "${backup_job_db_user}" ] && [ -n "${backup_job_db_pass}" ]; then
+                    _ca_couch_auth="-u ${backup_job_db_user}:${backup_job_db_pass}"
+                fi
                 while [ "${code_received}" != "200" ]; do
-                    code_received=$(dbbackup_run_as_user curl -XGET -sSL -o /dev/null -L -w ''%{http_code}'' ${backup_job_db_host}:${backup_job_db_port})
+                    code_received=$(dbbackup_run_as_user curl -XGET -sSL -o /dev/null -L -w ''%{http_code}'' ${_ca_couch_auth} ${backup_job_db_host}:${backup_job_db_port})
                     if [ "${code_received}" = "200" ] ; then break ; fi
                     sleep 5
                     (( counter+=5 ))
